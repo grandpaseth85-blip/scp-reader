@@ -3,7 +3,7 @@
 
 Usage: python tools/build.py --data scp-api/docs/data/scp --out site --cache .cache
 """
-import argparse, collections, concurrent.futures as F, datetime, glob, hashlib, html, io, json, os, re, shutil, time, urllib.request
+import argparse, collections, concurrent.futures as F, datetime, glob, hashlib, html, io, json, os, re, shutil, time, urllib.error, urllib.request
 import lxml.html as LH
 from PIL import Image, ImageOps, ImageSequence
 
@@ -14,6 +14,8 @@ ap.add_argument('--cache', default='.cache', help='image cache kept between runs
 ap.add_argument('--web', default=os.path.join(os.path.dirname(__file__), '..', 'web'))
 ap.add_argument('--no-download', action='store_true', help='use cached images only')
 ap.add_argument('--limit', type=int, default=0, help='only the N top-rated readable articles (testing)')
+ap.add_argument('--max-minutes', type=float, default=60, help='stop fetching new images after this long; the rest are fetched on later runs')
+ap.add_argument('--workers', type=int, default=4, help='parallel image downloads (keep low to avoid rate limits)')
 A = ap.parse_args()
 D = A.data.rstrip('/') + '/'
 OUT = A.out.rstrip('/') + '/'
@@ -149,22 +151,37 @@ M = json.load(open(MAPF)) if os.path.exists(MAPF) else {}
 FAIL = json.load(open(FAILF)) if os.path.exists(FAILF) else {}
 want = sorted({html.unescape(u) for r in readable for u in re.findall(r'<figure data-k="image" data-src="([^"]+)"', arts[r['id']][0])})
 now = time.time()
-todo = [u for u in want if u not in M and now - FAIL.get(u, 0) > 7 * 86400]
+def retry_ok(u):
+    f = FAIL.get(u)
+    if not isinstance(f, list): return True          # never tried, or old format
+    return now - f[0] > (7 * 86400 if f[1] == 'gone' else 6 * 3600)   # dead links weekly, everything else next run
+todo = [u for u in want if u not in M and retry_ok(u)]
 log('images wanted', len(want), 'cached', len(want) - len(todo), 'to fetch', 0 if A.no_download else len(todo))
 
+import threading
+GATE = threading.Lock(); PAUSE = [0.0]   # shared back-off when a site says "too many requests"
 def fetch(u):
     v = u
     m = re.match(r'(https://upload\.wikimedia\.org/wikipedia/\w+)/thumb/(.+?)/[^/]+$', u)
     if m: v = f'{m.group(1)}/{m.group(2)}'
-    for t in range(3):
+    why = 'error'
+    for t in range(5):
+        wait = PAUSE[0] - time.time()
+        if wait > 0: time.sleep(wait)
         try:
             r = urllib.request.urlopen(urllib.request.Request(v, headers={'User-Agent': UA}), timeout=40)
-            return r.read(40_000_000)
+            return r.read(40_000_000), 'ok'
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410, 400): return None, 'gone'
+            why = f'http {e.code}'
+            if e.code in (429, 503):
+                ra = e.headers.get('Retry-After', '')
+                d = float(ra) if ra.isdigit() else 10 * (t + 1)
+                with GATE: PAUSE[0] = max(PAUSE[0], time.time() + min(d, 120))
+            else: time.sleep(2 * (t + 1))
         except Exception as e:
-            s = str(e)
-            if '404' in s or '410' in s or '400' in s: return None
-            time.sleep(3 + 5 * t if '429' in s else 1)
-    return None
+            why = type(e).__name__; time.sleep(2 * (t + 1))
+    return None, why
 
 def shrink(data, h):
     if data[:400].lstrip().startswith((b'<svg', b'<?xml')) or b'<svg' in data[:400]:
@@ -180,22 +197,27 @@ def shrink(data, h):
     if im.width > 720 or im.height > 1400: im = ImageOps.contain(im, (720, 1400))
     im.save(p, quality=70, method=4); return im.size
 
+STOP = time.time() + A.max_minutes * 60
 def job(u):
-    d = fetch(u)
-    if d is None: return u, None
+    if time.time() > STOP: return u, None, 'later'
+    d, why = fetch(u)
+    if d is None: return u, None, why
     try:
-        h = uhash(u); w, hh = shrink(d, h); return u, [h, w, hh]
-    except Exception: return u, None
+        h = uhash(u); w, hh = shrink(d, h); return u, [h, w, hh], 'ok'
+    except Exception: return u, None, 'bad image'
 
 if not A.no_download and todo:
     Image.MAX_IMAGE_PIXELS = 200_000_000
-    with F.ThreadPoolExecutor(12) as ex:
-        for i, (u, res) in enumerate(ex.map(job, todo)):
+    why = collections.Counter()
+    with F.ThreadPoolExecutor(A.workers) as ex:
+        for i, (u, res, w) in enumerate(ex.map(job, todo)):
+            why[w] += 1
             if res: M[u] = res; FAIL.pop(u, None)
-            else: FAIL[u] = now
+            elif w != 'later': FAIL[u] = [now, 'gone' if w == 'gone' else 'retry']
             if i % 500 == 0:
-                log('images', i, '/', len(todo)); json.dump(M, open(MAPF, 'w')); json.dump(FAIL, open(FAILF, 'w'))
+                log('images', i, '/', len(todo), dict(why)); json.dump(M, open(MAPF, 'w')); json.dump(FAIL, open(FAILF, 'w'))
     json.dump(M, open(MAPF, 'w')); json.dump(FAIL, open(FAILF, 'w'))
+    log('image results', dict(why), '- "later" ones are fetched on the next run')
 
 # ---------- write the site
 if os.path.exists(OUT): shutil.rmtree(OUT)
