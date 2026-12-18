@@ -1,0 +1,94 @@
+name: Build and deploy
+
+on:
+  schedule:
+    - cron: '23 7 * * *'   # nightly, after the SCP Data API's daily crawl
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['web/**', 'tools/**', '.github/workflows/**']
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libcairo2
+          pip install -q lxml pillow cairosvg
+
+      - name: Get the latest SCP data
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/scp-data/scp-api.git scp-api
+          cd scp-api && git sparse-checkout set docs/data/scp/items docs/data/scp/hubs
+
+      - name: Restore image cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: images-${{ github.run_id }}
+          restore-keys: images-
+
+      - name: Snapshot image cache state
+        id: cache_before
+        run: |
+          if [ -f .cache/map.json ]; then
+            echo "hash=$(sha256sum .cache/map.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          else
+            echo "hash=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build site
+        run: python tools/build.py --data scp-api/docs/data/scp --out site --cache .cache
+
+      - name: Check if image cache changed
+        id: cache_after
+        if: always()
+        run: |
+          if [ -f .cache/map.json ]; then
+            NEW_HASH=$(sha256sum .cache/map.json | cut -d' ' -f1)
+          else
+            NEW_HASH=none
+          fi
+          if [ "$NEW_HASH" != "${{ steps.cache_before.outputs.hash }}" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save image cache
+        if: always() && steps.cache_after.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: images-${{ github.run_id }}
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
