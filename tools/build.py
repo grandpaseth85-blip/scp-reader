@@ -3,9 +3,11 @@
 
 Usage: python tools/build.py --data scp-api/docs/data/scp --out site --cache .cache
 """
-import argparse, collections, concurrent.futures as F, datetime, glob, hashlib, html, io, json, os, re, shutil, time, urllib.error, urllib.request
+import argparse, collections, concurrent.futures as F, datetime, glob, hashlib, html, io, json, os, re, shutil, threading, time, urllib.error, urllib.request
 import lxml.html as LH
-from PIL import Image, ImageOps, ImageSequence
+from PIL import Image, ImageFile, ImageOps, ImageSequence
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--data', required=True, help='path to scp-api docs/data/scp')
@@ -21,8 +23,12 @@ D = A.data.rstrip('/') + '/'
 OUT = A.out.rstrip('/') + '/'
 C = A.cache.rstrip('/') + '/'
 UA = 'SCPThemeReader/1.0 (personal reader; https://github.com; image cache)'
+HEADERS = {'User-Agent': UA, 'Accept': 'image/*,*/*;q=0.8'}
 
-THEMES = json.load(open(os.path.join(os.path.dirname(__file__), 'themes.json')))
+THEMES_PATH = os.path.join(os.path.dirname(__file__), 'themes.json')
+with open(THEMES_PATH, encoding='utf-8') as f:
+    THEMES = json.load(f)
+
 CLASSES = [('apollyon', 'Apollyon'), ('thaumiel', 'Thaumiel'), ('neutralized', 'Neutralized'), ('explained', 'Explained'),
            ('keter', 'Keter'), ('euclid', 'Euclid'), ('safe', 'Safe'), ('esoteric-class', 'Esoteric')]
 NOT_HERE = {'scp-231'}   # read on the wiki only
@@ -37,9 +43,15 @@ def src(u):
     elif u.startswith('/'): u = 'https://scp-wiki.wikidot.com' + u
     return u if u.startswith('http') else ''
 def uhash(u): return hashlib.sha1(u.encode()).hexdigest()[:14]
+def safe_year(s):
+    try: return int((s or '')[:4])
+    except ValueError: return 0
+def safe_slug(s): return bool(s) and '/' not in s and '\\' not in s and '..' not in s
 
 # ---------- nicknames from the series hub pages
-hubs = json.load(open(D + 'hubs/index.json')); nick = {}
+with open(D + 'hubs/index.json', encoding='utf-8') as f:
+    hubs = json.load(f)
+nick = {}
 for k, v in hubs.items():
     if k.startswith('scp-series') or k in ('joke-scps', 'scp-ex', 'archived-scps'):
         for li in LH.fromstring(v['raw_content']).iter('li'):
@@ -121,24 +133,27 @@ def clean(raw):
     return b, words, (who.group(1).strip() if who else ''), credits
 
 # ---------- load and clean every item
-idx = json.load(open(D + 'items/index.json'))
+with open(D + 'items/index.json', encoding='utf-8') as f:
+    idx = json.load(f)
 arts = {}
-for f in sorted(glob.glob(D + 'items/content_*.json')):
-    if f.endswith('content_index.json') or 'archived' in f: continue
-    for k, v in json.load(open(f)).items():
-        if v.get('raw_content') and v['link'] not in arts:
+for fn in sorted(glob.glob(D + 'items/content_*.json')):
+    if fn.endswith('content_index.json') or 'archived' in fn: continue
+    with open(fn, encoding='utf-8') as f:
+        data = json.load(f)
+    for k, v in data.items():
+        if v.get('raw_content') and safe_slug(v.get('link', '')) and v['link'] not in arts:
             try: arts[v['link']] = clean(v['raw_content'])
             except Exception as e: log('skip', k, e)
 log('cleaned', len(arts))
 
 rows = []
 for v in idx.values():
-    if v.get('series') == 'archived': continue
-    T = set(v['tags']); b = arts.get(v['link'], ('', 0, '', []))
+    if v.get('series') == 'archived' or not safe_slug(v.get('link', '')): continue
+    T = set(v.get('tags') or []); b = arts.get(v['link'], ('', 0, '', []))
     rows.append(dict(id=v['link'], scp=v['scp'], n=nick.get(v['link'].lower(), ''), c=next((n for t, n in CLASSES if t in T), 'Other'),
-                     r=v['rating'] or 0, y=int(v['created_at'][:4]), w=b[1], t=[i for i, (_, _, tg) in enumerate(THEMES) if T & set(tg)],
+                     r=v.get('rating') or 0, y=safe_year(v.get('created_at')), w=b[1], t=[i for i, (_, _, tg) in enumerate(THEMES) if T & set(tg)],
                      g=sorted(x for x in T if not x.startswith('_') and x != 'scp'), by=b[2] or v.get('creator') or 'unknown',
-                     x=1 if '_adult' in T else 0, im=len(v.get('images') or []), se='series-1' if v['series'] == 'scp-001' else v['series']))
+                     x=1 if '_adult' in T else 0, im=len(v.get('images') or []), se='series-1' if v.get('series') == 'scp-001' else (v.get('series') or '')))
 rows.sort(key=lambda r: -r['r'])
 readable = [r for r in rows if not r['x'] and 'sexual' not in r['g'] and r['id'] not in NOT_HERE and r['w'] >= 20 and r['id'] in arts]
 if A.limit: readable = readable[:A.limit]
@@ -147,18 +162,17 @@ RD = {r['id'] for r in readable}
 # ---------- images: download new ones, shrink to webp, keep in the cache between runs
 os.makedirs(C + 'webp', exist_ok=True)
 MAPF = C + 'map.json'; FAILF = C + 'failed.json'
-M = json.load(open(MAPF)) if os.path.exists(MAPF) else {}
-FAIL = json.load(open(FAILF)) if os.path.exists(FAILF) else {}
+M = json.load(open(MAPF, encoding='utf-8')) if os.path.exists(MAPF) else {}
+FAIL = json.load(open(FAILF, encoding='utf-8')) if os.path.exists(FAILF) else {}
 want = sorted({html.unescape(u) for r in readable for u in re.findall(r'<figure data-k="image" data-src="([^"]+)"', arts[r['id']][0])})
 now = time.time()
 def retry_ok(u):
     f = FAIL.get(u)
     if not isinstance(f, list): return True          # never tried, or old format
-    return now - f[0] > (7 * 86400 if f[1] == 'gone' else 6 * 3600)   # dead links weekly, everything else next run
+    return now - f[0] > (7 * 86400 if f[1] == 'gone' else 6 * 3600)   # dead/broken links weekly, transient errors next run
 todo = [u for u in want if u not in M and retry_ok(u)]
 log('images wanted', len(want), 'cached', len(want) - len(todo), 'to fetch', 0 if A.no_download else len(todo))
 
-import threading
 GATE = threading.Lock(); PAUSE = [0.0]   # shared back-off when a site says "too many requests"
 def fetch(u):
     v = u
@@ -169,10 +183,10 @@ def fetch(u):
         wait = PAUSE[0] - time.time()
         if wait > 0: time.sleep(wait)
         try:
-            r = urllib.request.urlopen(urllib.request.Request(v, headers={'User-Agent': UA}), timeout=40)
-            return r.read(40_000_000), 'ok'
+            with urllib.request.urlopen(urllib.request.Request(v, headers=HEADERS), timeout=40) as r:
+                return r.read(40_000_000), 'ok'
         except urllib.error.HTTPError as e:
-            if e.code in (404, 410, 400): return None, 'gone'
+            if e.code in (400, 403, 404, 410): return None, 'gone'
             why = f'http {e.code}'
             if e.code in (429, 503):
                 ra = e.headers.get('Retry-After', '')
@@ -184,7 +198,8 @@ def fetch(u):
     return None, why
 
 def shrink(data, h):
-    if data[:400].lstrip().startswith((b'<svg', b'<?xml')) or b'<svg' in data[:400]:
+    head = data[:2000].lstrip().lower()
+    if head.startswith(b'<svg') or b'<svg' in head:
         import cairosvg; data = cairosvg.svg2png(bytestring=data, output_width=720)
     im = Image.open(io.BytesIO(data))
     p = C + 'webp/' + h + '.webp'
@@ -196,6 +211,10 @@ def shrink(data, h):
     if im.mode not in ('RGB', 'RGBA'): im = im.convert('RGBA' if 'transparency' in im.info or im.mode in ('LA', 'PA') else 'RGB')
     if im.width > 720 or im.height > 1400: im = ImageOps.contain(im, (720, 1400))
     im.save(p, quality=70, method=4); return im.size
+
+def save_cache_state():
+    with open(MAPF, 'w', encoding='utf-8') as f: json.dump(M, f)
+    with open(FAILF, 'w', encoding='utf-8') as f: json.dump(FAIL, f)
 
 STOP = time.time() + A.max_minutes * 60
 def job(u):
@@ -213,10 +232,10 @@ if not A.no_download and todo:
         for i, (u, res, w) in enumerate(ex.map(job, todo)):
             why[w] += 1
             if res: M[u] = res; FAIL.pop(u, None)
-            elif w != 'later': FAIL[u] = [now, 'gone' if w == 'gone' else 'retry']
+            elif w != 'later': FAIL[u] = [now, 'gone' if w in ('gone', 'bad image') else 'retry']
             if i % 500 == 0:
-                log('images', i, '/', len(todo), dict(why)); json.dump(M, open(MAPF, 'w')); json.dump(FAIL, open(FAILF, 'w'))
-    json.dump(M, open(MAPF, 'w')); json.dump(FAIL, open(FAILF, 'w'))
+                log('images', i, '/', len(todo), dict(why)); save_cache_state()
+    save_cache_state()
     log('image results', dict(why), '- "later" ones are fetched on the next run')
 
 # ---------- write the site
@@ -232,20 +251,33 @@ for r in readable:
         used.add(mp[0]); return f'{m.group(0)} data-img="{mp[0]}" data-w="{mp[1]}" data-h="{mp[2]}"'
     b = re.sub(r'<figure data-k="image" data-src="([^"]+)"', put, b)
     j = json.dumps([r['id'], b] + ([cr] if cr else []), ensure_ascii=False, separators=(',', ':'))
-    open(OUT + 'a/' + r['id'] + '.json', 'w').write(j); total += len(j)
+    with open(OUT + 'a/' + r['id'] + '.json', 'w', encoding='utf-8') as f:
+        f.write(j)
+    total += len(j)
 for h in used:
     s = C + 'webp/' + h + '.webp'
     if os.path.exists(s): shutil.copyfile(s, OUT + 'img/' + h + '.webp')
 tags = [t for t, _ in collections.Counter(t for r in rows for t in r['g']).most_common()]; ti = {t: i for i, t in enumerate(tags)}
 cat = [[r['id'], r['scp'], r['n'], r['c'], r['r'], r['y'], r['w'], r['t'], [ti[t] for t in r['g']], r['by'], r['x'], r['im'], 1 if r['id'] in RD else -1, r['se']] for r in rows]
-open(OUT + 'catalog.json', 'w').write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in cat) + '\n]')
-json.dump(tags, open(OUT + 'tags.json', 'w'))
+with open(OUT + 'catalog.json', 'w', encoding='utf-8') as f:
+    f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in cat) + '\n]')
+with open(OUT + 'tags.json', 'w', encoding='utf-8') as f:
+    json.dump(tags, f)
 built = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
-ver = hashlib.sha1((built + str(len(cat)) + str(total)).encode()).hexdigest()[:10]
-json.dump({'built': built, 'entries': len(cat), 'readable': len(RD), 'images': len(used), 'version': ver}, open(OUT + 'meta.json', 'w'))
-for f in ('index.html', 'sw.js'):
-    s = open(OUT + f).read().replace('__THEMES__', json.dumps([[a, n] for a, n, _ in THEMES])).replace('__VERSION__', ver).replace('__BUILT__', built)
-    open(OUT + f, 'w').write(s)
+hver = hashlib.sha1((built + str(len(cat)) + str(total)).encode())
+for p in (OUT + 'index.html', OUT + 'sw.js', OUT + 'manifest.webmanifest', THEMES_PATH):
+    with open(p, 'rb') as f:
+        hver.update(f.read())
+ver = hver.hexdigest()[:10]
+with open(OUT + 'meta.json', 'w', encoding='utf-8') as f:
+    json.dump({'built': built, 'entries': len(cat), 'readable': len(RD), 'images': len(used), 'version': ver}, f)
+themes_js = json.dumps([[a, n] for a, n, _ in THEMES])
+for fn in ('index.html', 'sw.js'):
+    with open(OUT + fn, encoding='utf-8') as f:
+        s = f.read()
+    s = s.replace('__THEMES__', themes_js).replace('__VERSION__', ver).replace('__BUILT__', built)
+    with open(OUT + fn, 'w', encoding='utf-8') as f:
+        f.write(s)
 open(OUT + '.nojekyll', 'w').close()
-isz = sum(os.path.getsize(OUT + 'img/' + f) for f in os.listdir(OUT + 'img'))
+isz = sum(os.path.getsize(OUT + 'img/' + fn) for fn in os.listdir(OUT + 'img'))
 log(f'site: {len(cat)} entries, {len(RD)} readable, text {total/1e6:.0f} MB, {len(used)} images {isz/1e6:.0f} MB, version {ver}')
