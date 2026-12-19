@@ -33,7 +33,7 @@ CLASSES = [('apollyon', 'Apollyon'), ('thaumiel', 'Thaumiel'), ('neutralized', '
            ('keter', 'Keter'), ('euclid', 'Euclid'), ('safe', 'Safe'), ('esoteric-class', 'Esoteric')]
 NOT_HERE = {'scp-231'}   # read on the wiki only
 KEEP = set('p h1 h2 h3 h4 h5 h6 ul ol li blockquote table tr td th tbody thead strong em b i u s del sup sub br hr code pre tt details summary a'.split())
-BAD = re.compile(r'licensebox|page-rate-widget|creditRate|credit-rate|footer-wikiwalk|footnotes-footer-x|rate-box|info-container|u-credit|authorlink|collapsible-block-unfolded-link|collapsible-block-folded|page-info|anchorlist|earthworm')
+BAD = re.compile(r'licensebox|page-rate-widget|creditRate|credit-rate|footer-wikiwalk|footnotes-footer-x|rate-box|info-container|u-credit|authorlink|collapsible-block-unfolded-link|collapsible-block-folded|page-info|anchorlist|earthworm|anom-bar|acs-hybrid-text-bar|acs-bar')
 
 def log(*a): print(time.strftime('%H:%M:%S'), *a, flush=True)
 def esc(s): return html.escape(s or '', quote=False)
@@ -47,6 +47,43 @@ def safe_year(s):
     try: return int((s or '')[:4])
     except ValueError: return 0
 def safe_slug(s): return bool(s) and '/' not in s and '\\' not in s and '..' not in s
+
+# ---------- ACS (Anomaly Classification System) extractor
+def _acs_val(s):
+    s = re.sub(r'\s+', ' ', (s or '')).strip()
+    if not s or '{$' in s or s.lower() in ('none', 'n/a', 'none.', '-', '—'): return ''
+    return s[:40]
+
+def extract_acs(pc):
+    nodes = pc.xpath('.//*[contains(@class,"anom-bar-container") or contains(@class,"anom-bar") or contains(@class,"acs-hybrid-text-bar")]')
+    if not nodes: return None
+    ab = nodes[0]
+    cls = ab.get('class') or ''
+    txt = re.sub(r'\s+', ' ', ab.text_content()).strip()
+
+    def pick(xp, rx):
+        el = ab.xpath(xp)
+        if el:
+            v = _acs_val(el[0].text_content())
+            if v: return v
+        m = re.search(rx, txt, re.I)
+        return _acs_val(m.group(1)) if m else ''
+
+    lvl = 0
+    m = re.search(r'\bclear-([1-6])\b', cls) or re.search(r'Level\s*([1-6])\b', txt, re.I)
+    if m: lvl = int(m.group(1))
+
+    con = pick('.//*[contains(@class,"contain-class")]//*[contains(@class,"class-text")]',
+               r'Containment\s+Class\s*:\s*([A-Za-z0-9][A-Za-z0-9 -]{0,28}?)(?=\s+(?:Secondary|Disruption|Risk|Clearance|Item|link\s+to)|$)')
+    sec = pick('.//*[contains(@class,"second-class")]//*[contains(@class,"class-text")]',
+               r'Secondary\s+Class\s*:\s*([A-Za-z0-9][A-Za-z0-9 -]{0,28}?)(?=\s+(?:Disruption|Risk|Clearance|Item|link\s+to)|$)')
+    dis = pick('.//*[contains(@class,"disrupt-class")]//*[contains(@class,"class-text")]',
+               r'Disruption\s+Class\s*:\s*([A-Za-z0-9][A-Za-z0-9 -]{0,28}?)(?=\s+(?:Risk|Clearance|Item|link\s+to)|$)')
+    rsk = pick('.//*[contains(@class,"risk-class")]//*[contains(@class,"class-text")]',
+               r'Risk\s+Class\s*:\s*([A-Za-z0-9][A-Za-z0-9 -]{0,28}?)(?=\s+(?:Clearance|Item|link\s+to)|$)')
+
+    if not any((lvl, con, sec, dis, rsk)): return None
+    return [lvl, con, sec, dis, rsk]
 
 # ---------- nicknames from the series hub pages
 with open(D + 'hubs/index.json', encoding='utf-8') as f:
@@ -113,6 +150,7 @@ def ser(e, out):
 def clean(raw):
     doc = LH.fromstring(raw)
     pc = doc.xpath('//*[@id="page-content"]'); pc = pc[0] if pc else doc
+    acs = extract_acs(pc)
     who = re.search(r'"\s*by\s+(.{1,200}?),\s+from the\s+SCP Wiki', re.sub(r'\s+', ' ', doc.text_content()))
     out = []
     for ch in pc: ser(ch, out); out.append(esc(ch.tail))
@@ -130,7 +168,7 @@ def clean(raw):
         if 'filename' not in fld: continue
         lk = next((x.get('href') for x in bq.iter('a') if (x.get('href') or '').startswith('http')), '')
         credits.append([fld.get('filename', '')[:120], fld.get('name', '')[:120], fld.get('author', '')[:160], fld.get('license', '')[:60], lk[:300]])
-    return b, words, (who.group(1).strip() if who else ''), credits
+    return b, words, (who.group(1).strip() if who else ''), credits, acs
 
 # ---------- load and clean every item
 with open(D + 'items/index.json', encoding='utf-8') as f:
@@ -144,12 +182,12 @@ for fn in sorted(glob.glob(D + 'items/content_*.json')):
         if v.get('raw_content') and safe_slug(v.get('link', '')) and v['link'] not in arts:
             try: arts[v['link']] = clean(v['raw_content'])
             except Exception as e: log('skip', k, e)
-log('cleaned', len(arts))
+log('cleaned', len(arts), 'with ACS', sum(1 for a in arts.values() if a[4]))
 
 rows = []
 for v in idx.values():
     if v.get('series') == 'archived' or not safe_slug(v.get('link', '')): continue
-    T = set(v.get('tags') or []); b = arts.get(v['link'], ('', 0, '', []))
+    T = set(v.get('tags') or []); b = arts.get(v['link'], ('', 0, '', [], None))
     rows.append(dict(id=v['link'], scp=v['scp'], n=nick.get(v['link'].lower(), ''), c=next((n for t, n in CLASSES if t in T), 'Other'),
                      r=v.get('rating') or 0, y=safe_year(v.get('created_at')), w=b[1], t=[i for i, (_, _, tg) in enumerate(THEMES) if T & set(tg)],
                      g=sorted(x for x in T if not x.startswith('_') and x != 'scp'), by=b[2] or v.get('creator') or 'unknown',
@@ -244,13 +282,14 @@ shutil.copytree(A.web, OUT)
 os.makedirs(OUT + 'a'); os.makedirs(OUT + 'img')
 used = set(); total = 0
 for r in readable:
-    b, _, _, cr = arts[r['id']]
+    b, _, _, cr, acs = arts[r['id']]
     def put(m):
         u = html.unescape(m.group(1)); mp = M.get(u)
         if not mp: return m.group(0)
         used.add(mp[0]); return f'{m.group(0)} data-img="{mp[0]}" data-w="{mp[1]}" data-h="{mp[2]}"'
     b = re.sub(r'<figure data-k="image" data-src="([^"]+)"', put, b)
-    j = json.dumps([r['id'], b] + ([cr] if cr else []), ensure_ascii=False, separators=(',', ':'))
+    payload = [r['id'], b, cr, acs] if acs else ([r['id'], b, cr] if cr else [r['id'], b])
+    j = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
     with open(OUT + 'a/' + r['id'] + '.json', 'w', encoding='utf-8') as f:
         f.write(j)
     total += len(j)
