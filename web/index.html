@@ -163,7 +163,7 @@ button[aria-pressed=true]{background:var(--ox);border-color:var(--ox);color:#fff
 .c.Thaumiel{background:#4a78e0;box-shadow:0 0 5px #4a78e080}
 #more{display:block;width:100%;margin:14px 0 24px;font:700 13px var(--mono);text-transform:uppercase;letter-spacing:.08em}
 
-/* Clinical Dossier Reader */
+/* Clinical Dossier Reader & ACS Header */
 #read article{max-width:calc(720px + 2*var(--mg,20px));margin:auto;padding:18px var(--mg,20px) 44px}
 .dhead{
   border:1px solid var(--line);
@@ -174,14 +174,36 @@ button[aria-pressed=true]{background:var(--ox);border-color:var(--ox);color:#fff
   margin-bottom:20px;
 }
 .dcode{
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
   font:700 11px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;
   color:var(--link);margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed var(--line);
 }
+.clbars{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle}
+.clbars i{display:block;width:4px;height:10px;background:var(--line);border-radius:1px}
+.clbars i.on{background:var(--link)}
 #read h1{font-size:clamp(28px,6vw,40px);line-height:1.12}
 #rm{color:var(--dim);margin:8px 0 0;font:400 13px/1.5 var(--mono)}
 #rt{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
 #rt a{padding:5px 10px;background:var(--bg);border:1px solid var(--line);border-radius:3px;text-decoration:none;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+
+/* ACS Classification Bar */
+#acs{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.acs-grid{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.acs-bars{display:grid;gap:6px}
+.acs-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.acs-box{
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-left:5px solid var(--ac,#6e737a);
+  border-radius:2px;
+  padding:6px 9px;
+}
+.acs-box span{display:block;font:700 9.5px/1.1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.acs-box b{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:3px;font:700 14px/1.15 var(--mono);text-transform:uppercase;color:var(--ink)}
+.acs-box b em{font-style:normal;font-size:11px;color:var(--ac,var(--dim))}
+.acs-dia{width:68px;height:68px;flex:none;display:block}
+.acs-dia polygon{stroke:var(--bg);stroke-width:2.5;stroke-linejoin:round}
+@media(max-width:420px){.acs-dia{width:56px;height:56px}}
 
 #body{font-size:var(--fs,18px);line-height:var(--lh,1.65);font-family:var(--ff);text-align:var(--ta,start);hyphens:auto;overflow-wrap:anywhere}
 #body h1,#body h2,#body h3,#body h4,#body h5,#body h6{font-size:1.22em;margin:1.5em 0 .5em;padding-bottom:4px;border-bottom:1px solid var(--line)}
@@ -284,6 +306,7 @@ button[aria-pressed=true]{background:var(--ox);border-color:var(--ox);color:#fff
 <header class="dhead">
 <div class="dcode"><span id="rc">ITEM // SCP</span><span id="rcl">CLASS</span></div>
 <h1 id="rh"></h1><p id="rm"></p><div id="rt"></div>
+<div id="acs"></div>
 </header>
 <p class="note" id="rn" hidden></p><div id="body"></div>
 <div class="end"><button id="dn" aria-pressed="false">Mark as read</button><p id="cr"></p><h2>Related Files</h2><ol class="list" id="sim"></ol></div></article></main>
@@ -311,6 +334,47 @@ const row=r=>`<li class="${done.has(r.id)?'done':''}"><a href="#${E(r.id)}"><b>$
 const theme=v=>TH.findIndex(t=>'theme-'+t[0]===v);
 const resetOffl=()=>{if(!busy){delete $('offl').dataset.ok;$('offl').textContent='Save these offline'}};
 const maxScroll=()=>Math.max(1,document.documentElement.scrollHeight-innerHeight);
+
+const CLN={1:'Unrestricted',2:'Restricted',3:'Confidential',4:'Secret',5:'Top Secret',6:'Cosmic Top Secret'};
+const ACC={safe:'#2ea053',euclid:'#d9a404',keter:'#d92c3a',neutralized:'#6e737a',explained:'#4b73b8',pending:'#7a7f87',esoteric:'#8448b5',thaumiel:'#4a78e0',apollyon:'#b51a2b',archon:'#8448b5',ticonderoga:'#8448b5',decommissioned:'#6e737a'};
+const ACD={dark:['1','#2ea053'],vlam:['2','#2b8cbe'],keneq:['3','#d9a404'],ekhi:['4','#d96b18'],amida:['5','#d92c3a']};
+const ACR={notice:['1','#2ea053'],caution:['2','#2b8cbe'],warning:['3','#d9a404'],danger:['4','#d96b18'],critical:['5','#d92c3a']};
+const acCol=(v,m)=>{const k=(v||'').toLowerCase().trim();return m[k]||'#7a7f87'};
+function renderACS(r,acs){
+ const con=(acs&&acs[1])||r.c||'Other',sec=(acs&&acs[2])||'',dis=(acs&&acs[3])||'',rsk=(acs&&acs[4])||'',lvl=(acs&&acs[0])||0;
+ const cCol=acCol(con,ACC),sCol=sec?acCol(sec,ACC):'',dInfo=ACD[dis.toLowerCase()],rInfo=ACR[rsk.toLowerCase()];
+ const dCol=dInfo?dInfo[1]:(dis?'#7a7f87':''),rCol=rInfo?rInfo[1]:(rsk?'#7a7f87':'');
+ if(lvl){
+  const bars=Array.from({length:Math.max(5,lvl)},(_,i)=>`<i class="${i<lvl?'on':''}"></i>`).join('');
+  $('rcl').innerHTML=`LEVEL ${lvl} · ${E(CLN[lvl]||'CLASSIFIED')}<span class="clbars" aria-hidden="true">${bars}</span>`;
+ }else{
+  $('rcl').innerHTML=`<i class="c ${E(r.c)}"></i>${E(r.c)}`;
+ }
+ const hasFull=!!(acs&&(sec||dis||rsk||lvl));
+ if(!hasFull){
+  $('acs').innerHTML=`<div class="acs-box" style="--ac:${cCol}"><span>Containment Class</span><b>${E(con)}</b></div>`;
+  return;
+ }
+ const dia=`<svg class="acs-dia" viewBox="0 0 100 100" aria-hidden="true">`+
+  `<polygon points="50,4 74,28 50,50 26,28" fill="${cCol}"/>`+
+  `<polygon points="96,50 72,74 50,50 72,26" fill="${sCol||'var(--line)'}" opacity="${sCol?1:.35}"/>`+
+  `<polygon points="50,96 26,72 50,50 74,72" fill="${rCol||'var(--line)'}" opacity="${rCol?1:.35}"/>`+
+  `<polygon points="4,50 28,26 50,50 28,74" fill="${dCol||'var(--line)'}" opacity="${dCol?1:.35}"/>`+
+  `<circle cx="50" cy="50" r="7" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/></svg>`;
+ let h=`<div class="acs-grid"><div class="acs-bars"><div class="acs-row">`+
+  `<div class="acs-box" style="--ac:${cCol}"><span>Containment Class</span><b>${E(con)}</b></div>`+
+  (sec?`<div class="acs-box" style="--ac:${sCol}"><span>Secondary Class</span><b>${E(sec)}</b></div>`:'')+
+  `</div>`;
+ if(dis||rsk){
+  h+=`<div class="acs-row">`+
+   (dis?`<div class="acs-box" style="--ac:${dCol}"><span>Disruption Class</span><b>${E(dis)}${dInfo?`<em>${dInfo[0]}/5</em>`:''}</b></div>`:'')+
+   (rsk?`<div class="acs-box" style="--ac:${rCol}"><span>Risk Class</span><b>${E(rsk)}${rInfo?`<em>${rInfo[0]}/5</em>`:''}</b></div>`:'')+
+   `</div>`;
+ }
+ h+=`</div>${dia}</div>`;
+ $('acs').innerHTML=h;
+}
+
 function filter(){
  const t=theme(S.view),al=S.also===''?-1:+S.also,q=S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
  cur=A.filter(r=>(t<0||r.t.includes(t))&&(!SE[S.view]||r.se===S.view)&&(S.view!=='saved'||saved.has(r.id))&&(al<0||r.t.includes(al))&&(!S.cls||r.c===S.cls)&&(!S.len||(S.len==='5'?mins(r)<5:S.len==='15'?mins(r)>=5&&mins(r)<=15:mins(r)>15))&&(!S.here||r.s>=0)&&(!S.un||!done.has(r.id))&&S.tags.every(g=>r.g.includes(g))&&q.every(w=>r.h.includes(w)));
@@ -346,7 +410,7 @@ function clean(src,to){for(const c of src.childNodes){if(c.nodeType===3){to.appe
 async function open(r){
  art=r;const url='https://scp-wiki.wikidot.com/'+r.id;
  $('rc').textContent='ITEM // '+r.scp.toUpperCase();
- $('rcl').innerHTML=`<i class="c ${E(r.c)}"></i>${E(r.c)}`;
+ renderACS(r,null);
  $('rh').textContent=r.n||r.scp;$('rm').innerHTML=`BY ${E(r.by)} · ${r.w>59?mins(r)+' MIN READ · ':''}+${r.r} RATING · ${r.y}`;
  $('rt').innerHTML=r.t.map(t=>`<a href="#theme-${TH[t][0]}">${E(TH[t][1])}</a>`).join('');
  $('sv').ariaPressed=saved.has(r.id);$('sv').textContent=saved.has(r.id)?'Saved':'Save';$('dn').ariaPressed=done.has(r.id);$('dn').textContent=done.has(r.id)?'Read':'Mark as read';
@@ -359,7 +423,9 @@ async function open(r){
  if(r.s<0){prev='#'+r.id;return}
  B.textContent='Retrieving file…';
  try{const row=await fetch(`a/${encodeURIComponent(r.id)}.json`).then(x=>{if(!x.ok)throw 0;return x.json()});if(art!==r)return;
-  const b=row[1],CR=row[2]||[];CRM={};for(const c of CR)CRM[c[0].toLowerCase()]=c;
+  const b=row[1],CR=row[2]||[],ACS=row[3]||null;
+  renderACS(r,ACS);
+  CRM={};for(const c of CR)CRM[c[0].toLowerCase()]=c;
   if(CR.length)$('cr').insertAdjacentHTML('beforeend',`<details><summary>Image credits (${CR.length})</summary><ul>${CR.map(c=>`<li>${E(c[1]||c[0])} by ${E(c[2]||'unknown')}${c[3]?', '+E(c[3]):''}${/^https?:/.test(c[4])?` · <a href="${E(c[4])}" target="_blank" rel="noopener noreferrer">source</a>`:''}</li>`).join('')}</ul></details>`);
   B.replaceChildren();clean(new DOMParser().parseFromString(b,'text/html').body,B);
   const savedPos=pos['#'+r.id];
