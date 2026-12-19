@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SCP theme reader</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="An unofficial SCP Wiki reader that sorts every SCP entry by theme and series, with offline reading.">
+<meta name="theme-color" content="#7d1522">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Zilla+Slab:wght@600;700&family=Literata:ital,wght@0,400;0,700;1,400&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap">
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f4f2ee,#0e0f11);
+  --ink:light-dark(#171516,#e5e4e2);
+  --dim:light-dark(#5d5755,#95989e);
+  --pan:light-dark(#eae6df,#17191d);
+  --pan2:light-dark(#e1dcd3,#1f2228);
+  --line:light-dark(#cfc9bf,#2c3038);
+  --ox:light-dark(#8b1220,#7a1421);
+  --ox2:light-dark(#520912,#36080e);
+  --link:light-dark(#991525,#f27983);
+  --card:light-dark(#f8f6f0,#e6e2d8);
+  --mono:"Courier Prime","Courier New",monospace;
+  --grid:light-dark(rgba(0,0,0,.035),rgba(255,255,255,.03));
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Public Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px;-webkit-font-smoothing:antialiased}
+:root.sepia{color-scheme:light;--bg:#efe4cd;--ink:#2f2419;--dim:#6a5843;--pan:#e4d6b8;--pan2:#dac9a6;--line:#cbb894;--link:#8c2318;--card:#f6eedc;--grid:rgba(58,44,30,.04)}
+:root.black{color-scheme:dark;--bg:#000;--ink:#e0dedc;--dim:#8e9196;--pan:#111214;--pan2:#1a1c20;--line:#272a30;--link:#f27983;--grid:rgba(255,255,255,.025)}
+h1,h2,h3{font-family:"Zilla Slab",Rockwell,Georgia,serif;line-height:1.1;margin:0;letter-spacing:-.01em}
+a{color:var(--link)}[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);background:var(--pan);border-radius:3px;padding:0 14px;cursor:pointer;transition:background-color .15s,border-color .15s}
+button:hover,select:hover{border-color:var(--dim)}
+button[aria-pressed=true]{background:var(--ox);border-color:var(--ox);color:#fff}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.wrap{max-width:1180px;margin:auto;padding-inline:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Eye Care Overlays & Break Toast */
+#eyef,#eyed{position:fixed;inset:0;pointer-events:none;transition:opacity .2s}
+#eyed{z-index:98;background:#000;opacity:0}
+#eyef{z-index:99;background:#ff9428;mix-blend-mode:multiply;opacity:0}
+:root.dimimg #body .pic img{filter:brightness(.72) contrast(.94);transition:filter .2s}
+:root.dimimg #body .pic img:active{filter:none}
+#rest{position:fixed;left:12px;right:12px;bottom:72px;z-index:4;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--pan);color:var(--ink);padding:10px 14px;border-radius:4px;border:1px solid var(--line);border-left:4px solid var(--ox);box-shadow:0 6px 20px #00000066;font-size:14px}
+#rest b{display:block;font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--link);margin-bottom:2px}
+#rest button{flex:none;min-height:38px;padding:0 12px;font:700 12px var(--mono);text-transform:uppercase}
+
+/* Clinical classification strip & archive header */
+.cab{
+  position:relative;
+  background:
+    linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/22px 22px,
+    linear-gradient(var(--grid) 1px,transparent 1px) 0 0/22px 22px,
+    linear-gradient(170deg,#23070b 0%,var(--ox) 38%,var(--ox2) 100%);
+  color:#fff;
+  padding-block:0 28px;
+  border-bottom:2px solid #00000059;
+}
+.clsbar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 16px;
+  background:#0000004d;
+  border-bottom:1px solid #ffffff1c;
+  font:700 11px/1.2 var(--mono);
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:#f2d8da;
+  margin-bottom:18px;
+}
+.clsbar .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff4d5a;box-shadow:0 0 8px #ff4d5a;margin-right:7px;vertical-align:middle}
+.cab h1{font-size:clamp(30px,6vw,46px);text-transform:uppercase;letter-spacing:.02em}
+.cab p{margin:6px 0 16px;max-width:60ch;color:#f3e6e7}
+.find{display:flex;gap:8px;margin-bottom:18px}
+.find input{flex:1;min-height:48px;border:1px solid #ffffff38;border-radius:3px;padding:0 14px;background:#faf8f4;color:#171516}
+.find input::placeholder{color:#6d6465}
+.find button{background:#151619;color:#fff;border:1px solid #ffffff40;font:700 14px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.cab :focus-visible{outline-color:#fff}
+
+/* Steel archive drawers */
+.drw{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:10px;counter-reset:drw}
+.drw a{
+  counter-increment:drw;
+  display:grid;grid-template-rows:1fr auto;gap:12px;min-height:138px;padding:11px;
+  text-decoration:none;border-radius:3px;
+  background:linear-gradient(180deg,#ffffff1a,#00000024);
+  border:1px solid #ffffff26;
+  box-shadow:inset 0 1px #ffffff38,inset 0 -3px #00000066,0 3px 8px #00000059;
+  transition:transform .14s,border-color .14s,box-shadow .14s;
+}
+.drw a:hover{transform:translateY(2px);border-color:#ffffff59;box-shadow:inset 0 1px #ffffff4d,inset 0 -1px #00000066,0 1px 4px #00000066}
+.drw span{
+  position:relative;
+  background:var(--card);color:#171516;
+  padding:20px 10px 8px;border-radius:2px;
+  box-shadow:0 0 0 2px #9e9a94,0 0 0 4px #00000066,inset 0 1px 0 #fff;
+  display:flex;flex-direction:column;justify-content:space-between;line-height:1.2;
+}
+.drw span::before{
+  content:"SEC-" counter(drw,decimal-leading-zero);
+  position:absolute;top:5px;left:10px;
+  font:700 10px/1 var(--mono);letter-spacing:.1em;color:#8b1220;opacity:.85;
+}
+.drw b{font:700 16px/1.12 "Zilla Slab",Rockwell,serif}
+.drw small{font:400 12px/1.25 var(--mono);color:#5a5250;margin-top:5px}
+.drw i{
+  justify-self:center;width:58px;height:11px;border-radius:2px 2px 6px 6px;
+  background:linear-gradient(#dedad4,#7d7974);
+  border:1px solid #00000055;
+  box-shadow:0 3px 4px #0000007a,inset 0 1px #ffffff88;
+}
+.inst{margin-top:16px;background:#faf8f4;color:#520912;border:0;font:700 14px var(--mono);text-transform:uppercase;letter-spacing:.05em}
+#upd{position:fixed;left:12px;right:12px;bottom:72px;z-index:4;display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:4px;border-left:4px solid var(--ox);box-shadow:0 6px 20px #00000066}
+#upd button{background:var(--bg);color:var(--ink);border:0;font:700 13px var(--mono);text-transform:uppercase}
+#cont{
+  display:block;margin-bottom:16px;padding:11px 14px;
+  background:#00000040;border:1px solid #ffffff30;border-left:4px solid #ff6b76;
+  border-radius:3px;color:#fff;text-decoration:none;
+}
+#cont small{display:block;font:700 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#f5b5ba;margin-bottom:2px}
+@media(min-width:900px){.drw{grid-template-columns:repeat(5,1fr)}}
+.foot{color:var(--dim);font-size:13px;margin-block:20px;border-top:1px dashed var(--line);padding-top:14px}
+
+/* Browse header & dossier list */
+.top{
+  background:linear-gradient(175deg,#23070b 0%,var(--ox) 55%,var(--ox2) 100%);
+  color:#fff;padding-block:14px 16px;border-bottom:2px solid #00000055;
+}
+.top a{color:#f5cfd2;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;text-decoration:none}
+.top a::before{content:"← "}
+.top h1{font-size:32px;margin-top:4px;letter-spacing:.01em}
+.top p{margin:6px 0 0;color:#f0dfe0;font-size:14px}
+.jump{display:flex;gap:6px;overflow-x:auto;padding:12px 4px 2px;margin-inline:-4px}
+.jump button{flex:none;padding:0 12px;font:700 13px var(--mono)}
+.list li.hd{
+  display:block;border-top:0;padding:22px 0 6px;
+  font:700 12px var(--mono);letter-spacing:.1em;text-transform:uppercase;
+  color:var(--link);border-bottom:1px dashed var(--line);
+}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-block:14px 10px}
+.ctl select,.ctl input{width:100%;min-height:44px}
+.ctl input{border:1px solid var(--line);background:var(--bg);border-radius:3px;padding:0 12px}
+.ctl .q{grid-column:1/-1}
+#tags{display:flex;gap:6px;overflow-x:auto;padding:4px 4px 10px;margin-inline:-4px}
+#tags button{flex:none;border-radius:3px;font:600 13px var(--mono);min-height:38px;padding:0 11px}
+.tog{display:flex;flex-wrap:wrap;gap:8px}
+.tog button{font-size:14px;font-weight:600}
+#n{margin:14px 0 6px;font:700 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.list{list-style:none;margin:0;padding:0}
+.list li{border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;padding-left:8px;border-left:3px solid transparent;transition:border-color .12s,background-color .12s}
+.list li:hover{border-left-color:var(--ox);background:var(--pan)}
+.list a{flex:1;padding:12px 0;text-decoration:none;color:inherit}
+.list b{font:600 18px/1.2 "Zilla Slab",Rockwell,serif;display:block;overflow-wrap:anywhere}
+.list small{display:block;margin-top:3px;color:var(--dim);font:400 12.5px/1.35 var(--mono)}
+.list .done{opacity:.72}.list .done b{color:var(--dim)}
+.list button{padding:0 12px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+.c{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:#8b8083;vertical-align:-1px}
+.c.Safe{background:#2ea053;box-shadow:0 0 5px #2ea05380}
+.c.Euclid{background:#e0b010;box-shadow:0 0 5px #e0b01080}
+.c.Keter,.c.Apollyon{background:#e0313f;box-shadow:0 0 6px #e0313f99}
+.c.Thaumiel{background:#4a78e0;box-shadow:0 0 5px #4a78e080}
+#more{display:block;width:100%;margin:14px 0 24px;font:700 13px var(--mono);text-transform:uppercase;letter-spacing:.08em}
+
+/* Clinical Dossier Reader */
+#read article{max-width:calc(720px + 2*var(--mg,20px));margin:auto;padding:18px var(--mg,20px) 44px}
+.dhead{
+  border:1px solid var(--line);
+  border-top:4px solid var(--ox);
+  background:var(--pan);
+  border-radius:3px;
+  padding:14px 16px;
+  margin-bottom:20px;
+}
+.dcode{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  font:700 11px/1.2 var(--mono);letter-spacing:.1em;text-transform:uppercase;
+  color:var(--link);margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed var(--line);
+}
+#read h1{font-size:clamp(28px,6vw,40px);line-height:1.12}
+#rm{color:var(--dim);margin:8px 0 0;font:400 13px/1.5 var(--mono)}
+#rt{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+#rt a{padding:5px 10px;background:var(--bg);border:1px solid var(--line);border-radius:3px;text-decoration:none;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.04em}
+
+#body{font-size:var(--fs,18px);line-height:var(--lh,1.65);font-family:var(--ff);text-align:var(--ta,start);hyphens:auto;overflow-wrap:anywhere}
+#body h1,#body h2,#body h3,#body h4,#body h5,#body h6{font-size:1.22em;margin:1.5em 0 .5em;padding-bottom:4px;border-bottom:1px solid var(--line)}
+#body blockquote{
+  margin:1.2em 0;padding:6px 16px;
+  background:var(--pan);
+  border:1px solid var(--line);
+  border-left:4px solid var(--ox);
+  border-radius:2px;
+}
+#body blockquote blockquote{padding-inline:12px;border-left-color:var(--dim);background:var(--pan2)}
+#body .tb{overflow-x:auto;margin:1em 0}#body table{border-collapse:collapse;font-size:.88em;width:100%}
+#body td,#body th{border:1px solid var(--line);padding:7px 10px;vertical-align:top;min-width:90px;overflow-wrap:normal}
+#body th{background:var(--pan);font-family:var(--mono);font-size:.85em;text-transform:uppercase;letter-spacing:.04em}
+#body .fig{margin:1.2em 0;padding:12px 14px;border:1px dashed var(--dim);border-radius:3px;background:var(--pan);display:grid;gap:4px;justify-items:start;font-family:"Public Sans",system-ui,sans-serif;text-align:start}
+#body .fk{font:700 11px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--link)}
+#body .fig figcaption{font-size:.88em}#body .fig a{font-weight:600;font-size:14px;padding:6px 0;font-family:var(--mono)}
+#body .pic{margin:1.4em 0;border:1px solid var(--line);background:var(--pan);padding:8px;border-radius:3px;display:grid;gap:6px;font-family:"Public Sans",system-ui,sans-serif;text-align:start}
+#body .pic a{display:block}#body .pic img{display:block;max-width:100%;height:auto;border-radius:2px;background:var(--bg);margin-inline:auto}
+#body .pic figcaption{font-size:.85em;line-height:1.45;padding-inline:4px}#body .pic small{font:400 12px var(--mono);color:var(--dim);padding-inline:4px}
+#body .pic.miss img{min-height:60px}
+#body details{margin:1em 0;border:1px solid var(--line);border-radius:3px;background:var(--pan);padding:0 12px}
+#body details[open]{padding-bottom:10px}
+#body summary{cursor:pointer;padding:11px 0;font:700 14px var(--mono);color:var(--link);list-style:none}
+#body summary::-webkit-details-marker{display:none}
+#body summary::before{content:"[+] ";opacity:.85}
+#body details[open]>summary::before{content:"[-] "}
+#body pre{white-space:pre-wrap;background:var(--pan);padding:12px;border:1px solid var(--line);border-radius:3px;font-family:var(--mono);font-size:.88em}
+#body hr{border:0;border-top:1px dashed var(--line);margin:1.8em 0}
+.note{background:var(--pan);border:1px solid var(--line);border-left:4px solid var(--ox);padding:12px 14px;border-radius:3px;font-size:15px}
+.end{border-top:2px solid var(--ox);margin-top:36px;padding-top:18px}
+.end #dn{font:700 13px var(--mono);text-transform:uppercase;letter-spacing:.06em}
+.end #cr{font-size:13.5px;color:var(--dim);line-height:1.5}
+.end details{margin-top:8px}.end summary{cursor:pointer;color:var(--link);font:700 13px var(--mono);padding:8px 0}.end ul{padding-left:20px;font-size:14px}
+.end h2{font:700 13px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin:26px 0 10px}
+
+/* Bottom Navigation & Reading Bar */
+#nav{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);z-index:3;padding-bottom:env(safe-area-inset-bottom,0)}
+#nav a{display:grid;place-items:center;min-height:56px;text-decoration:none;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
+#nav a[aria-current=page]{color:var(--link);box-shadow:inset 0 3px var(--ox);background:var(--pan)}
+#nav button{border:0;border-radius:0;background:none;min-height:56px;font:700 14px var(--mono);padding:0;color:var(--ink)}
+#rbar{position:fixed;inset:auto 0 0;z-index:3;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0)}
+#prog{height:3px;width:0;background:var(--ox);box-shadow:0 0 8px var(--link)}
+#rbar .row{display:flex;gap:6px;max-width:760px;margin:auto;padding:6px 10px}#rbar.left .row{flex-direction:row-reverse}
+#rbar button{flex:1;min-height:50px;padding:0 6px;font:700 12.5px var(--mono);text-transform:uppercase}
+#rbar #pdn{flex:2;background:var(--ox);border-color:var(--ox);color:#fff;letter-spacing:.06em}
+#sheet{position:fixed;inset:0;z-index:5;background:#000b;display:flex;align-items:flex-end}
+#sheet .in{width:100%;max-width:640px;margin:0 auto;background:var(--bg);color:var(--ink);border-top:3px solid var(--ox);border-radius:10px 10px 0 0;max-height:85vh;overflow:auto;padding:16px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+#sheet h2{font:700 14px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--link);margin-bottom:12px}
+#smp{background:var(--pan);border:1px solid var(--line);border-left:3px solid var(--ox);border-radius:3px;padding:12px 14px;margin:0 0 14px;font:var(--fs)/var(--lh) var(--ff);text-align:var(--ta)}
+.grp{margin-bottom:14px}.grp h3{font:700 11.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 6px}.grp p{font-size:13.5px;color:var(--dim);margin:6px 0 0}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.seg button{flex:1 1 auto;padding:0 10px;white-space:nowrap;font-size:14px}.seg output{min-width:64px;text-align:center;font:700 14px var(--mono)}
+.sbtn{display:flex;gap:8px;margin-top:8px}.sbtn button{flex:1;font:700 13px var(--mono);text-transform:uppercase}#sdone{flex:2;background:var(--ox);border-color:var(--ox);color:#fff}
+</style></head><body>
+
+<div id="eyed" aria-hidden="true"></div>
+<div id="eyef" aria-hidden="true"></div>
+<div id="rest" role="status" hidden><div><b>Optical Rest Protocol</b>Look 20 ft away for 20 seconds.</div><button id="restx">Dismiss</button></div>
+
+<main id="home">
+<div class="cab">
+<div class="clsbar"><span><i class="dot"></i>SCP FOUNDATION // ARCHIVE</span><span>CLEARANCE L2</span></div>
+<div class="wrap">
+<h1>SCP theme reader</h1>
+<p>Open a drawer to browse the SCP Wiki by theme.</p>
+<form class="find" id="hf"><input id="hq" type="search" placeholder="Number, name, author or tag" aria-label="Search all entries" autocomplete="off"><button>Search</button></form>
+<a id="cont" hidden></a>
+<nav id="drawers" class="drw" aria-label="Themes"></nav>
+<p id="load" role="status">Opening the archive…</p>
+<button id="inst" class="inst" hidden>Install app</button>
+</div></div>
+<div class="wrap"><p class="foot">Unofficial. Articles come from the <a href="https://scp-wiki.wikidot.com/" target="_blank" rel="noopener noreferrer">SCP Wiki</a> and belong to their credited authors, under <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>; text and images here were reformatted or resized for this reader and stay under their original licenses, with each image credited under its article. Themes are this reader's own grouping of the wiki's tags. Updated __BUILT__ from the <a href="https://github.com/scp-data/scp-api" target="_blank" rel="noopener noreferrer">SCP Data API</a>.</p></div>
+</main>
+
+<main id="shome" hidden><div class="cab">
+<div class="clsbar"><span><i class="dot"></i>INDEX // NUMERICAL SERIES</span><span>COMPLETE</span></div>
+<div class="wrap">
+<h1>Series</h1>
+<p>Every entry in number order, the way the wiki lists them.</p>
+<nav id="serd" class="drw" aria-label="Series"></nav>
+<p style="font-size:13.5px;margin-top:16px">The ten numbered series are complete in this snapshot. Joke, Explained, International and Decommissioned hold only the entries the data source tracks, so they're shorter than on the wiki.</p>
+</div></div></main>
+
+<main id="browse" hidden>
+<div class="top"><div class="wrap"><a href="#themes" id="up">All themes</a><h1 id="bt"></h1><p id="bs" hidden></p></div></div>
+<div class="wrap">
+<div class="ctl"><input class="q" id="q" type="search" placeholder="Search in here" aria-label="Search these entries" autocomplete="off">
+<select id="f-also" aria-label="Combine with another theme"></select>
+<select id="f-class" aria-label="Object class"></select>
+<select id="f-len" aria-label="Reading time"><option value="">Any length</option><option value="5">Under 5 minutes</option><option value="15">5 to 15 minutes</option><option value="99">Over 15 minutes</option></select>
+<select id="f-sort" aria-label="Sort by"><option value="r">Top rated</option><option value="y">Newest first</option><option value="o">Oldest first</option><option value="w">Shortest first</option><option value="i">By number</option></select></div>
+<div id="tags" role="group" aria-label="Narrow by tag"></div>
+<div class="tog"><button id="f-here" aria-pressed="false">Readable here</button><button id="f-un" aria-pressed="false">Hide read</button><button id="rnd">Surprise me</button><button id="offl">Save these offline</button></div>
+<div class="jump" id="jump" role="group" aria-label="Jump to" hidden></div>
+<p id="n" role="status"></p><ol class="list" id="list"></ol><button id="more">Show more</button>
+</div></main>
+
+<main id="read" hidden>
+<article>
+<header class="dhead">
+<div class="dcode"><span id="rc">ITEM // SCP</span><span id="rcl">CLASS</span></div>
+<h1 id="rh"></h1><p id="rm"></p><div id="rt"></div>
+</header>
+<p class="note" id="rn" hidden></p><div id="body"></div>
+<div class="end"><button id="dn" aria-pressed="false">Mark as read</button><p id="cr"></p><h2>Related Files</h2><ol class="list" id="sim"></ol></div></article></main>
+
+<nav id="nav" aria-label="Main"><a href="#themes">Themes</a><a href="#series">Series</a><a href="#all">All</a><a href="#saved">Saved</a><button id="dset" aria-label="Display settings">Aa</button></nav>
+<nav id="rbar" aria-label="Reading controls" hidden><div id="prog"></div><div class="row"><button id="back">Back</button><button id="aa" aria-label="Display settings">Aa</button><button id="sv" aria-pressed="false">Save</button><button id="pup" aria-label="Previous screen">▲</button><button id="pdn" aria-label="Next screen">▼ Next</button></div></nav>
+<div id="sheet" role="dialog" aria-modal="true" aria-label="Display settings" hidden><div class="in"><h2>Terminal Display</h2>
+<p id="smp"><b>Special Containment Procedures:</b> The object is kept in a sealed room at Site-19. Staff must enter in pairs and log every visit, and any change in its behavior is to be reported at once.</p>
+<div id="sg"></div>
+<div class="grp"><h3>Offline Storage</h3><p id="ofs">Checking storage…</p><div class="seg" style="margin-top:8px"><button id="ofc">Delete saved articles</button></div></div><div class="sbtn"><button id="srst">Reset</button><button id="sdone">Done</button></div></div></div>
+
+<script>
+{
+const TH=__THEMES__;
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ls=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('scpr-'+k));localStorage.setItem('scpr-'+k,JSON.stringify(v))}catch{return null}};
+let saved=new Set(ls('saved')||[]),done=new Set(ls('read')||[]),last=ls('last'),fs=ls('fs')||18;
+const SN=[['series-1','Series I'],['series-2','Series II'],['series-3','Series III'],['series-4','Series IV'],['series-5','Series V'],['series-6','Series VI'],['series-7','Series VII'],['series-8','Series VIII'],['series-9','Series IX'],['series-10','Series X'],['joke','Joke SCPs','Parodies and April Fools entries'],['explained','Explained','Once anomalous, now explained'],['international','International','Entries from other branches'],['decommissioned','Decommissioned','Retired from the main list']];
+const pad=n=>String(n).padStart(3,'0');let SE={};
+let A=[],TAG=[],by={},idf=[],cur=[],shown=40,pos={},prev=null,art=null,navDepth=0,wentBack=false;
+const S0=()=>({view:'',q:'',also:'',cls:'',len:'',sort:'r',tags:[],here:false,un:false});let S=S0();
+const SKIP=/\d{4}|^\d|co-authored|rewrit|featured|spotlight|pending|illustrated|exchange|unofficial|^(safe|euclid|keter|thaumiel|neutralized|explained|apollyon|esoteric-class|classless|uncontained|joke|sexual|prize-feature|series-0|surrealistics-dept)$/;
+const mins=r=>Math.max(1,Math.round(r.w/230)),nice=t=>t.replace(/-/g,' ');
+const row=r=>`<li class="${done.has(r.id)?'done':''}"><a href="#${E(r.id)}"><b>${E(r.n||(r.id==='scp-001'?'SCP-001 proposals':r.scp))}</b><small>${E(r.scp)} · <i class="c ${E(r.c)}"></i>${E(r.c)} · ${r.w>59?mins(r)+' min · ':''}+${r.r}${r.x?' · adult':''}${r.s<0?' · on wiki':OFF.has(r.id)?' · offline':''}${done.has(r.id)?' · read':''}</small></a><button data-s="${E(r.id)}" aria-pressed="${saved.has(r.id)}" aria-label="Save ${E(r.scp)}">${saved.has(r.id)?'Saved':'Save'}</button></li>`;
+const theme=v=>TH.findIndex(t=>'theme-'+t[0]===v);
+const resetOffl=()=>{if(!busy){delete $('offl').dataset.ok;$('offl').textContent='Save these offline'}};
+const maxScroll=()=>Math.max(1,document.documentElement.scrollHeight-innerHeight);
+function filter(){
+ const t=theme(S.view),al=S.also===''?-1:+S.also,q=S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ cur=A.filter(r=>(t<0||r.t.includes(t))&&(!SE[S.view]||r.se===S.view)&&(S.view!=='saved'||saved.has(r.id))&&(al<0||r.t.includes(al))&&(!S.cls||r.c===S.cls)&&(!S.len||(S.len==='5'?mins(r)<5:S.len==='15'?mins(r)>=5&&mins(r)<=15:mins(r)>15))&&(!S.here||r.s>=0)&&(!S.un||!done.has(r.id))&&S.tags.every(g=>r.g.includes(g))&&q.every(w=>r.h.includes(w)));
+ const k={y:(a,b)=>b.y-a.y||b.r-a.r,o:(a,b)=>a.y-b.y||b.r-a.r,w:(a,b)=>(a.w<60)-(b.w<60)||a.w-b.w,i:(a,b)=>a.no-b.no||a.scp.localeCompare(b.scp)}[S.sort];if(k)cur.sort(k);
+}
+function draw(){
+ filter();resetOffl();const t=theme(S.view);const se=SE[S.view];$('bt').textContent=t>=0?TH[t][1]:se?se.l:S.view==='saved'?'Saved':'All entries';$('bs').hidden=!se;$('up').href=se?'#series':'#themes';$('up').textContent=se?'All series':'All themes';if(se)$('bs').textContent=se.d;
+ $('q').value=S.q;$('f-also').value=S.also;$('f-class').value=S.cls;$('f-len').value=S.len;$('f-sort').value=S.sort;$('f-here').ariaPressed=S.here;$('f-un').ariaPressed=S.un;
+ const n={};for(const r of cur)for(const g of r.g)n[g]=(n[g]||0)+1;
+ const top=Object.keys(n).map(Number).filter(g=>!SKIP.test(TAG[g])&&!S.tags.includes(g)&&n[g]<cur.length).sort((a,b)=>n[b]-n[a]).slice(0,18);
+ $('tags').innerHTML=S.tags.map(g=>`<button data-g="${g}" aria-pressed="true">${E(nice(TAG[g]))} ×</button>`).join('')+top.map(g=>`<button data-g="${g}" aria-pressed="false">${E(nice(TAG[g]))} ${n[g]}</button>`).join('');
+ rows();
+}
+function rows(){
+ $('n').textContent=cur.length?cur.length.toLocaleString()+(cur.length===1?' file':' files'):S.view==='saved'&&!saved.size?'Nothing saved yet. Tap Save on any entry to keep it here.':'No entries match. Try removing a filter.';
+ const se=SE[S.view],grp=!!(se&&se.num&&S.sort==='i');let o='',lb=-1;const J=[];
+ for(const r of grp?cur:cur.slice(0,shown)){if(grp){const b=Math.floor(r.no/100)*100;if(b!==lb){lb=b;J.push(b);o+=`<li class="hd" id="h-${b}">// SCP-${pad(b)} — ${pad(b+99)}</li>`}}o+=row(r)}
+ $('list').innerHTML=o;$('more').hidden=grp||cur.length<=shown;
+ $('jump').hidden=J.length<2;$('jump').innerHTML=J.map(b=>`<button data-j="${b}">${pad(b)}</button>`).join('');
+}
+const KN={image:'Image',audio:'Audio clip',video:'Video',embed:'Interactive element'},KL={image:'Open image',audio:'Play audio',video:'Watch video',embed:'Try it on the wiki'};
+let CRM={};
+const OK=new Set('P H1 H2 H3 H4 H5 H6 UL OL LI BLOCKQUOTE TABLE TR TD TH TBODY THEAD STRONG EM B I U S DEL SUP SUB BR HR CODE PRE TT DETAILS SUMMARY A'.split(' '));
+function clean(src,to){for(const c of src.childNodes){if(c.nodeType===3){to.append(c.data);continue}
+ if(c.tagName==='FIGURE'&&c.dataset.img){const hh=c.dataset.img,f=document.createElement('figure'),a=document.createElement('a'),im=document.createElement('img'),cp=c.querySelector('figcaption')?.textContent.trim(),u=c.dataset.src||'';f.className='fig pic';if(/^https?:/.test(u)){a.href=u;a.target='_blank';a.rel='noopener noreferrer'}else a.href='#';im.width=+c.dataset.w||600;im.height=+c.dataset.h||400;im.alt=cp||'Illustration';im.decoding='async';im.loading='lazy';im.src=`img/${hh}.webp`;im.onerror=()=>f.classList.add('miss');a.append(im);f.append(a);
+  let fn='';try{fn=decodeURIComponent(u.split('/').pop()).toLowerCase()}catch{}const cr=CRM[fn];const t=[cp,cr?`Image: ${cr[1]?cr[1]+' by ':''}${cr[2]||'unknown'}${cr[3]?', '+cr[3]:''}`:''].filter(Boolean);
+  for(const[i,x]of t.entries()){const g=document.createElement(i?'small':'figcaption');g.textContent=x;f.append(g)}to.append(f);continue}
+ if(c.tagName==='FIGURE'){const k=KN[c.dataset.k]?c.dataset.k:'embed',u=/^https?:/.test(c.dataset.src||'')?c.dataset.src:'https://scp-wiki.wikidot.com/'+art.id,f=document.createElement('figure'),h=document.createElement('div'),a=document.createElement('a');f.className='fig '+k;h.className='fk';h.textContent='ATTACHMENT // '+KN[k];f.append(h);const cp=c.querySelector('figcaption')?.textContent.trim();if(cp){const g=document.createElement('figcaption');g.textContent=cp;f.append(g)}a.href=u;a.target='_blank';a.rel='noopener noreferrer';a.textContent=KL[k]+' ↗';f.append(a);to.append(f);continue}
+ if(c.nodeType!==1||!OK.has(c.tagName))continue;
+ const e=document.createElement(c.tagName);for(const k of['colspan','rowspan'])if(c.hasAttribute(k))e.setAttribute(k,c.getAttribute(k));
+ if(c.tagName==='A'){const h=c.getAttribute('href')||'';if(!/^https?:/.test(h)){clean(c,to);continue}const m=h.match(/wikidot\.com\/([a-z0-9-]+)$/);if(m&&by[m[1]])e.href='#'+m[1];else{e.href=h;e.target='_blank';e.rel='noopener noreferrer'}}
+ clean(c,e);if(c.tagName==='TABLE'){const d=document.createElement('div');d.className='tb';d.append(e);to.append(d)}else to.append(e)}}
+async function open(r){
+ art=r;const url='https://scp-wiki.wikidot.com/'+r.id;
+ $('rc').textContent='ITEM // '+r.scp.toUpperCase();
+ $('rcl').innerHTML=`<i class="c ${E(r.c)}"></i>${E(r.c)}`;
+ $('rh').textContent=r.n||r.scp;$('rm').innerHTML=`BY ${E(r.by)} · ${r.w>59?mins(r)+' MIN READ · ':''}+${r.r} RATING · ${r.y}`;
+ $('rt').innerHTML=r.t.map(t=>`<a href="#theme-${TH[t][0]}">${E(TH[t][1])}</a>`).join('');
+ $('sv').ariaPressed=saved.has(r.id);$('sv').textContent=saved.has(r.id)?'Saved':'Save';$('dn').ariaPressed=done.has(r.id);$('dn').textContent=done.has(r.id)?'Read':'Mark as read';
+ const lk=`<a href="${E(url)}" target="_blank" rel="noopener noreferrer">Open ${E(r.scp)} on the wiki</a>`;
+ $('cr').innerHTML=`"${E(r.scp)}" by ${E(r.by)}, from the SCP Wiki. Source: <a href="${E(url)}" target="_blank" rel="noopener noreferrer">${E(url)}</a>. Licensed under <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a>. Formatting simplified; images resized.`;
+ $('rn').hidden=r.s>=0;
+ if(r.s<0)$('rn').innerHTML=(r.x?'The wiki marks this one as adult, so it isn’t included here. ':'This one is only on the wiki. ')+lk+'.';
+ const w=new Set(r.g);$('sim').innerHTML=A.filter(x=>x!==r&&!x.x).map(x=>{let s=0;for(const g of x.g)if(w.has(g))s+=idf[g];return[s/Math.sqrt(x.g.length+4)+(x.s>=0?.3:0),x]}).sort((a,b)=>b[0]-a[0]).slice(0,6).map(x=>row(x[1])).join('');
+ const B=$('body');B.replaceChildren();$('prog').style.width='0%';
+ if(r.s<0){prev='#'+r.id;return}
+ B.textContent='Retrieving file…';
+ try{const row=await fetch(`a/${encodeURIComponent(r.id)}.json`).then(x=>{if(!x.ok)throw 0;return x.json()});if(art!==r)return;
+  const b=row[1],CR=row[2]||[];CRM={};for(const c of CR)CRM[c[0].toLowerCase()]=c;
+  if(CR.length)$('cr').insertAdjacentHTML('beforeend',`<details><summary>Image credits (${CR.length})</summary><ul>${CR.map(c=>`<li>${E(c[1]||c[0])} by ${E(c[2]||'unknown')}${c[3]?', '+E(c[3]):''}${/^https?:/.test(c[4])?` · <a href="${E(c[4])}" target="_blank" rel="noopener noreferrer">source</a>`:''}</li>`).join('')}</ul></details>`);
+  B.replaceChildren();clean(new DOMParser().parseFromString(b,'text/html').body,B);
+  const savedPos=pos['#'+r.id];
+  if(savedPos!==undefined)scrollTo(0,savedPos);
+  else if(last?.id===r.id&&last.p>.02&&last.p<.97)scrollTo(0,last.p*maxScroll());
+  else scrollTo(0,0);
+  prev='#'+r.id;
+  $('prog').style.width=Math.min(100,scrollY/maxScroll()*100)+'%';
+ }catch{if(art===r){prev='#'+r.id;B.innerHTML=navigator.onLine?'<p>The text didn’t load. Check your connection, then go back and open it again.</p>':'<p>You’re offline, and this article isn’t saved on this device. To read offline, open any theme or series list and tap “Save these offline” while connected.</p>'}}
+}
+function cont(){const r=last&&by[last.id];$('cont').hidden=!r||last.p>.97;if(r){$('cont').href='#'+r.id;$('cont').innerHTML=`<small>RESUME FILE · ${Math.round(last.p*100)}%</small><b>${E(r.n||r.scp)}</b>`}}
+function route(){
+ const h=location.hash.slice(1)||'themes',r=by[h];
+ const k=r?'read':h==='series'?'shome':(h==='all'||h==='saved'||theme(h)>=0||SE[h])?'browse':'home';
+ for(const v of['home','shome','browse','read'])$(v).hidden=v!==k;$('nav').hidden=k==='read';$('offl').hidden=false;$('rbar').hidden=k!=='read';
+ for(const a of $('nav').children)a.removeAttribute('aria-current');
+ const c={home:0,shome:1}[k]??(theme(h)>=0?0:SE[h]?1:h==='all'?2:h==='saved'?3:-1);if(c>=0)$('nav').children[c].setAttribute('aria-current','page');
+ prev=null;
+ if(r){scrollTo(0,0);open(r)}
+ else{art=null;if(k==='browse'){if(S.view!==h){const q=S.next||'';S=S0();S.view=h;S.q=q;if(SE[h])S.sort='i';shown=40;delete pos['#'+h]}draw()}else if(k==='home')cont();scrollTo(0,pos['#'+h]||0);prev='#'+h}
+}
+let tick=0;addEventListener('scroll',()=>{if(art&&prev==='#'+art.id){const m=maxScroll();$('prog').style.width=Math.min(100,scrollY/m*100)+'%'}if(prev&&prev===(location.hash||'#themes'))pos[prev]=scrollY;if(art&&art.s>=0&&prev==='#'+art.id&&!tick)tick=setTimeout(()=>{tick=0;const H=$('body').offsetHeight;if(art&&prev==='#'+art.id&&H>400){last={id:art.id,p:Math.min(1,Math.max(0,scrollY/maxScroll()))};ls('last',last)}},400)},{passive:true});
+addEventListener('hashchange',()=>{if(wentBack){wentBack=false;navDepth=Math.max(0,navDepth-1)}else navDepth++;route()});
+const set=(k,v)=>{S[k]=v;shown=40;draw()};
+$('hf').onsubmit=e=>{e.preventDefault();S.view='';S.next=$('hq').value;if(location.hash==='#all')route();else location.hash='all'};
+let dq;$('q').oninput=e=>{S.q=e.target.value;clearTimeout(dq);dq=setTimeout(()=>{const v=S.q;shown=40;draw();$('q').value=v},160)};
+for(const[i,k]of[['f-also','also'],['f-class','cls'],['f-len','len'],['f-sort','sort']])$(i).onchange=e=>set(k,e.target.value);
+$('f-here').onclick=()=>set('here',!S.here);$('f-un').onclick=()=>set('un',!S.un);
+$('rnd').onclick=()=>{const p=cur.filter(r=>r.s>=0&&!done.has(r.id)),l=p.length?p:cur;if(l.length)location.hash=l[Math.floor(Math.random()*l.length)].id};
+$('tags').onclick=e=>{const b=e.target.closest('button');if(b){const g=+b.dataset.g;set('tags',S.tags.includes(g)?S.tags.filter(x=>x!==g):[...S.tags,g]);$('tags').scrollLeft=0}};
+$('jump').onclick=e=>{const b=e.target.closest('button');if(b)$('h-'+b.dataset.j)?.scrollIntoView()};
+$('more').onclick=()=>{shown+=40;rows()};
+const flip=(s,k,id)=>{s.has(id)?s.delete(id):s.add(id);ls(k,[...s])};
+for(const l of['list','sim'])$(l).onclick=e=>{const b=e.target.closest('button');if(b){flip(saved,'saved',b.dataset.s);const on=saved.has(b.dataset.s);b.ariaPressed=on;b.textContent=on?'Saved':'Save'}};
+$('sv').onclick=()=>{flip(saved,'saved',art.id);const on=saved.has(art.id);$('sv').ariaPressed=on;$('sv').textContent=on?'Saved':'Save'};
+$('dn').onclick=()=>{flip(done,'read',art.id);const on=done.has(art.id);$('dn').ariaPressed=on;$('dn').textContent=on?'Read':'Mark as read'};
+$('back').onclick=()=>{if(navDepth>0){wentBack=true;history.back()}else location.hash='themes'};
+const DEF={theme:'auto',font:'sans',fs:18,lh:'n',mg:'m',ta:'l',bl:'off',dim:'0',dimg:'off',rest:'off',tap:'on',hand:'r'};let ST={...DEF,fs:fs,...(ls('set')||{})};
+const FF={sans:'"Public Sans",system-ui,sans-serif',serif:'Literata,Georgia,serif',read:'"Atkinson Hyperlegible",system-ui,sans-serif',type:'"Courier Prime","Courier New",monospace'},LH={t:1.45,n:1.65,l:1.9},MG={s:'12px',m:'20px',l:'36px'};
+const BL={off:0,low:.18,med:.34,high:.52},DM={'0':0,'20':.22,'40':.42};
+const G=[
+ ['theme','Theme',[['auto','Auto'],['light','Light'],['sepia','Sepia'],['dark','Dark'],['black','Black']]],
+ ['bl','Blue light filter',[['off','Off'],['low','Mild'],['med','Warm'],['high','Amber']],'Warms the screen without washing out pure black.'],
+ ['dim','Extra dim',[['0','Off'],['20','20%'],['40','40%']],'Dims below your phone’s minimum brightness for dark rooms.'],
+ ['dimg','Dim images',[['off','Off'],['on','On']],'Softens bright photos and white diagrams (press & hold an image to view full brightness).'],
+ ['rest','20-20-20 reminder',[['off','Off'],['on','On']],'Nudges you every 20 minutes of reading to rest your eyes.'],
+ ['font','Font',[['sans','Sans'],['serif','Book'],['read','Clear'],['type','Typewriter']]],
+ ['lh','Line spacing',[['t','Tight'],['n','Normal'],['l','Loose']]],
+ ['mg','Margins',[['s','Narrow'],['m','Medium'],['l','Wide']]],
+ ['ta','Alignment',[['l','Left'],['j','Justified']]],
+ ['tap','Tap to scroll',[['on','On'],['off','Off']],'Tap the lower half of an article to go down a screen, or the top quarter to go back up.'],
+ ['hand','Thumb side',[['l','Left'],['r','Right']],'Puts the Next button under your thumb.']
+];
+let readMins=0;
+function apply(){const R=document.documentElement,s=R.style;R.classList.toggle('sepia',ST.theme==='sepia');R.classList.toggle('black',ST.theme==='black');R.classList.toggle('dimimg',ST.dimg==='on');s.colorScheme={light:'light',sepia:'light',dark:'dark',black:'dark'}[ST.theme]||'';
+ $('eyef').style.opacity=BL[ST.bl]??0;$('eyed').style.opacity=DM[ST.dim]??0;
+ if(ST.rest!=='on'){$('rest').hidden=true;readMins=0}
+ s.setProperty('--fs',ST.fs+'px');s.setProperty('--lh',LH[ST.lh]);s.setProperty('--ff',FF[ST.font]);s.setProperty('--mg',MG[ST.mg]);s.setProperty('--ta',ST.ta==='j'?'justify':'start');$('rbar').classList.toggle('left',ST.hand==='l');ls('set',ST);
+ $('sg').innerHTML=`<div class="grp"><h3>Text size</h3><div class="seg"><button data-k="fs" data-v="-2" aria-label="Smaller text">A−</button><output>${ST.fs}px</output><button data-k="fs" data-v="2" aria-label="Larger text">A+</button></div></div>`+G.map(([k,l,o,p])=>`<div class="grp" role="group" aria-label="${l}"><h3>${l}</h3><div class="seg">${o.map(([v,n])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${ST[k]===v}"${k==='font'?` style='font-family:${FF[v]}'`:''}>${n}</button>`).join('')}</div>${p?`<p>${p}</p>`:''}</div>`).join('')}
+apply();let opener=null;
+$('restx').onclick=()=>{$('rest').hidden=true;readMins=0};
+setInterval(()=>{if(ST.rest==='on'&&!$('read').hidden&&!document.hidden&&$('rest').hidden){readMins++;if(readMins>=20){$('rest').hidden=false;readMins=0}}},60000);
+const sheet=o=>{$('sheet').hidden=!o;if(o){ofs();opener=document.activeElement;$('sdone').focus({preventScroll:true});$('sheet').firstChild.scrollTop=0}else opener?.focus?.()};
+$('dset').onclick=$('aa').onclick=()=>sheet(1);$('sdone').onclick=()=>sheet(0);$('sheet').onclick=e=>{if(e.target.id==='sheet')sheet(0)};addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden)sheet(0)});
+$('srst').onclick=()=>{ST={...DEF};apply()};
+$('sg').onclick=e=>{const b=e.target.closest('button');if(!b)return;const{k,v}=b.dataset;if(k==='fs')ST.fs=Math.min(30,Math.max(14,ST.fs+ +v));else ST[k]=v;apply();$('sg').querySelector(`[data-k="${k}"][data-v="${v}"]`)?.focus()};
+const step=d=>scrollBy({top:d*(innerHeight-$('rbar').offsetHeight-56),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+$('pdn').onclick=()=>step(1);$('pup').onclick=()=>step(-1);
+$('body').addEventListener('click',e=>{if(ST.tap!=='on'||e.target.closest('a,button,summary,.tb,.fig')||String(getSelection()))return;const y=e.clientY/innerHeight;if(y>.5)step(1);else if(y<.25)step(-1)});
+async function start(){
+ try{
+  const[tRes,res]=await Promise.all([fetch('tags.json'),fetch('catalog.json')]);
+  if(!tRes.ok||!res.ok)throw 0;
+  TAG=await tRes.json();
+  const rd=res.body.getReader(),dec=new TextDecoder();let s='',got=0;for(;;){const{done:d,value}=await rd.read();if(d)break;got+=value.length;s+=dec.decode(value,{stream:true});$('load').textContent=`Opening the archive… ${(got/1e6).toFixed(1)} MB`}
+  const cnt=[];A=JSON.parse(s+dec.decode()).map(([id,scp,n,c,r,y,w,t,g,by_,x,im,s,se])=>{for(const k of g)cnt[k]=(cnt[k]||0)+1;return{id,scp,n,c,r,y,w,t,g,by:by_,x,im,s,se,no:+(scp.match(/\d+/)||[1e6])[0],h:(scp+' '+n+' '+by_+' '+g.map(k=>TAG[k]).join(' ')).toLowerCase()}});
+  idf=TAG.map((t,i)=>SKIP.test(t)?0:Math.log(A.length/(cnt[i]||1)));for(const r of A)by[r.id]=r;
+  for(const[k,l,d]of SN){const L=A.filter(r=>r.se===k);if(!L.length)continue;const ns=L.map(r=>r.no);SE[k]={l,n:L.length,num:!d,d:d||`SCP-${pad(Math.min(...ns))} to ${pad(Math.max(...ns))}`}}
+  $('serd').innerHTML=Object.entries(SE).map(([k,s])=>`<a href="#${k}"><span><b>${E(s.l)}</b><small>${E(s.d)} · ${s.n.toLocaleString()} entries</small></span><i></i></a>`).join('');
+  $('load').hidden=true;$('drawers').innerHTML=TH.map((t,i)=>`<a href="#theme-${t[0]}"><span><b>${E(t[1])}</b><small>${A.filter(r=>r.t.includes(i)).length.toLocaleString()} entries</small></span><i></i></a>`).join('')+`<a href="#all"><span><b>Everything</b><small>${A.length.toLocaleString()} entries</small></span><i></i></a>`;
+  $('f-also').innerHTML='<option value="">Combine with…</option>'+TH.map((t,i)=>`<option value="${i}">+ ${E(t[1])}</option>`).join('');
+  $('f-class').innerHTML='<option value="">Any class</option>'+['Safe','Euclid','Keter','Thaumiel','Apollyon','Neutralized','Explained','Esoteric','Other'].map(c=>`<option>${c}</option>`).join('');
+  route();
+ }catch(e){$('load').textContent='The archive didn’t load. Check your connection and reload the page.'}
+}
+let OFF=new Set(ls('off')||[]),busy=null;
+async function ofs(){let t='';try{const e=await navigator.storage.estimate();t=`${OFF.size.toLocaleString()} articles saved · ${(e.usage/1e6).toFixed(0)} MB used on this device.`}catch{t=`${OFF.size.toLocaleString()} articles saved.`}$('ofs').textContent=t}
+$('ofc').onclick=async()=>{try{await caches.delete('scp-data')}catch{}OFF=new Set();ls('off',[]);ofs();rows()};
+$('offl').onclick=async()=>{
+ if(busy){busy.stop=true;return}
+ const L=cur.filter(r=>r.s>=0&&!OFF.has(r.id));if(!L.length){$('offl').textContent='All saved offline';return}
+ const mb=Math.max(1,Math.round(L.reduce((a,r)=>a+r.w*7+r.im*32000,0)/1e6));
+ if(!$('offl').dataset.ok){$('offl').dataset.ok=1;$('offl').textContent=`Save ${L.length.toLocaleString()} articles? About ${mb} MB. Tap again`;return}
+ delete $('offl').dataset.ok;try{await navigator.storage?.persist?.()}catch{}
+ const c=await caches.open('scp-data');busy={stop:false};let n=0,ok=0,i=0;
+ const one=async r=>{const u=`a/${encodeURIComponent(r.id)}.json`;let res=await c.match(u);if(!res){res=await fetch(u);if(!res.ok)return false;await c.put(u,res.clone())}
+  const d=await res.json();for(const h of new Set((d[1].match(/data-img="([0-9a-f]{14})"/g)||[]).map(x=>x.slice(10,24)))){const iu=`img/${h}.webp`;if(!await c.match(iu)){try{const q=await fetch(iu);if(q.ok)await c.put(iu,q)}catch{}}}
+  OFF.add(r.id);return true};
+ const work=async()=>{while(!busy.stop&&i<L.length){const r=L[i++];try{if(await one(r))ok++}catch{}n++;if(n%5===0||n===L.length){$('offl').textContent=`Saving ${ok} of ${L.length}… tap to stop`;ls('off',[...OFF])}}};
+ await Promise.all([work(),work(),work(),work()]);ls('off',[...OFF]);
+ $('offl').textContent=busy.stop?`Stopped at ${ok} of ${L.length}`:ok===L.length?`Saved ${ok} articles offline`:`Saved ${ok} of ${L.length} offline`;
+ busy=null;rows()};
+let dp=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').hidden=false});
+$('inst').onclick=async()=>{if(!dp)return;dp.prompt();await dp.userChoice;dp=null;$('inst').hidden=true};
+if('serviceWorker'in navigator){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js').catch(()=>{});
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||$('upd'))return;document.body.insertAdjacentHTML('beforeend','<div id="upd" role="status"><span>New articles are available.</span><button id="updr">Reload</button></div>');$('updr').onclick=()=>location.reload()})}
+start();
+}
+</script></body></html>
